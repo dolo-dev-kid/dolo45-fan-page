@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Fan Club Admin — Dolo45</title>
+    <style>
+      :root {
+        --bg: #0d0a07; --surface: #1a1510; --line: #3a2f1f;
+        --text: #f6efe1; --muted: #c2b294; --faint: #8f8168;
+        --gold: #e3aa3c; --gold-ink: #1a1206; --red: #c33b2e;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; font-size: 16px; line-height: 1.5; }
+      .wrap { max-width: 860px; margin: 0 auto; padding: 32px 20px; }
+      h1 { font-size: 30px; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .02em; }
+      h1 .gold { color: var(--gold); }
+      p { color: var(--muted); }
+      .btn {
+        display: inline-flex; align-items: center; justify-content: center;
+        min-height: 48px; padding: 12px 22px; border-radius: 10px;
+        font-weight: 700; font-size: 16px; border: 2px solid transparent;
+        cursor: pointer; background: var(--gold); color: var(--gold-ink); text-decoration: none;
+      }
+      .btn-ghost { background: transparent; color: var(--text); border-color: var(--line); }
+      .note { color: var(--faint); font-size: 14px; margin-top: 16px; }
+      .error { color: #ff8a7a; margin-top: 12px; }
+      table { width: 100%; border-collapse: collapse; margin-top: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+      th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+      th { color: var(--gold); text-transform: uppercase; font-size: 13px; letter-spacing: .08em; }
+      td { color: var(--text); }
+      td.muted { color: var(--muted); font-size: 14px; }
+      .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+      a { color: var(--gold); }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>Fan Club <span class="gold">Admin</span></h1>
+      <p id="status">Dolo45 only — sign in with Tap In to see the fan list.</p>
+      <div id="signedOut">
+        <button class="btn" id="signInBtn" type="button">Sign in with Tap In</button>
+        <p class="note">Only the exact username Dolo45 can see this list.</p>
+      </div>
+      <div id="signedIn" style="display:none">
+        <div class="top">
+          <p style="margin:0">Signed in as <b id="adminName" style="color:var(--gold)"></b> · <span id="fanCount"></span></p>
+          <button class="btn btn-ghost" id="signOutBtn" type="button">Sign out</button>
+        </div>
+        <table>
+          <thead><tr><th>Name</th><th>Email</th><th>Joined</th></tr></thead>
+          <tbody id="fanRows"></tbody>
+        </table>
+      </div>
+      <p class="error" id="error"></p>
+      <p class="note"><a href="/">← Back to the fan page</a></p>
+    </div>
+    <script>
+      (function () {
+        var KEY = 'dolo45_fanpage_admin';
+        var adminToken = null;
+        try { adminToken = sessionStorage.getItem(KEY) || null; } catch (e) { /* ignore */ }
+        var statusEl = document.getElementById('status');
+        var errorEl = document.getElementById('error');
+        var signedOutEl = document.getElementById('signedOut');
+        var signedInEl = document.getElementById('signedIn');
+
+        function showError(msg) { errorEl.textContent = msg || ''; }
+
+        function showSignedOut() {
+          signedOutEl.style.display = '';
+          signedInEl.style.display = 'none';
+          statusEl.textContent = 'Dolo45 only — sign in with Tap In to see the fan list.';
+        }
+
+        function esc(s) {
+          return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+          });
+        }
+
+        async function loadFans() {
+          showError('');
+          try {
+            var res = await fetch('/api/admin/fans', {
+              headers: { Authorization: 'Bearer ' + adminToken }
+            });
+            var body = await res.json().catch(function () { return {}; });
+            if (!res.ok) {
+              if (res.status === 401) { signOut(); }
+              showError(body.error || 'Could not load the fan list.');
+              return;
+            }
+            document.getElementById('fanCount').textContent = (body.count || 0) + ' fans in the club';
+            var rows = (body.fans || []).map(function (f) {
+              var joined = f.joinedAt ? new Date(f.joinedAt).toLocaleString() : '';
+              return '<tr><td>' + esc(f.name) + '</td><td>' + esc(f.email) + '</td><td class="muted">' + esc(joined) + '</td></tr>';
+            }).join('');
+            document.getElementById('fanRows').innerHTML = rows || '<tr><td colspan="3" class="muted">No signups yet.</td></tr>';
+            signedOutEl.style.display = 'none';
+            signedInEl.style.display = '';
+          } catch (err) {
+            showError('Could not reach the server — try again in a moment.');
+          }
+        }
+
+        async function checkMe() {
+          if (!adminToken) { showSignedOut(); return; }
+          try {
+            var res = await fetch('/api/admin/me', {
+              headers: { Authorization: 'Bearer ' + adminToken }
+            });
+            if (!res.ok) { signOut(); return; }
+            var body = await res.json();
+            document.getElementById('adminName').textContent = body.username || 'Dolo45';
+            statusEl.textContent = '';
+            loadFans();
+          } catch (err) {
+            showSignedOut();
+          }
+        }
+
+        function signOut() {
+          adminToken = null;
+          try { sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ }
+          showSignedOut();
+        }
+
+        document.getElementById('signInBtn').addEventListener('click', async function () {
+          showError('');
+          try {
+            var res = await fetch('/api/config');
+            var cfg = await res.json();
+            if (cfg && cfg.connectUrl) window.location.href = cfg.connectUrl;
+            else showError('Tap In sign-in is not available right now.');
+          } catch (err) {
+            showError('Could not reach the server — try again in a moment.');
+          }
+        });
+
+        document.getElementById('signOutBtn').addEventListener('click', signOut);
+
+        // Tap In hands the token back in the URL fragment (#token=...).
+        // Send it ONCE to /api/admin/login, then strip it from the address bar.
+        (function handleTapInReturn() {
+          if (!window.location.hash) return;
+          var params = new URLSearchParams(window.location.hash.slice(1));
+          var tapinToken = params.get('token');
+          history.replaceState(null, '', window.location.pathname);
+          if (!tapinToken) return;
+          fetch('/api/admin/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tapinToken: tapinToken })
+          })
+            .then(function (res) { return res.json().then(function (b) { return { res: res, body: b }; }); })
+            .then(function (out) {
+              if (!out.res.ok) { showError(out.body.error || 'Admin access is for Dolo45 only.'); return; }
+              adminToken = out.body.token;
+              try { sessionStorage.setItem(KEY, adminToken); } catch (e) { /* ignore */ }
+              checkMe();
+            })
+            .catch(function () { showError('Could not reach Tap In to check the sign-in — try again in a moment.'); });
+        })();
+
+        checkMe();
+      })();
+    </script>
+  </body>
+</html>
